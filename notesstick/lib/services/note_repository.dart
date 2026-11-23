@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/voice_note.dart';
+import 'wav.dart';
 
 /// Stores synced notes as WAV files plus an `index.json` manifest inside the
 /// app's documents directory. Everything stays on the phone.
@@ -48,7 +49,7 @@ class NoteRepository {
     }
   }
 
-  /// Stores raw device PCM and appends it to the index.
+  /// Wraps raw device PCM in a WAV file and appends it to the index.
   Future<VoiceNote> saveRecording({
     required Uint8List pcm,
     required int sampleRate,
@@ -61,12 +62,70 @@ class NoteRepository {
     final id = createdAt.microsecondsSinceEpoch.toString();
     final note = VoiceNote(
       id: id,
-      audioPath: '${root.path}/$id.pcm',
+      audioPath: '${root.path}/$id.wav',
       transcript: '',
       createdAt: createdAt,
-      duration: Duration(milliseconds: pcm.length ~/ 2 * 1000 ~/ sampleRate),
+      duration: pcmDuration(pcm.length, sampleRate),
     );
-    await File(note.audioPath).writeAsBytes(pcm, flush: true);
+    await File(
+      note.audioPath,
+    ).writeAsBytes(encodeWav(pcm, sampleRate), flush: true);
+    await _writeIndex([...await loadNotes(), note]);
+    return note;
+  }
+
+  /// Copies a microphone-generated 16-bit mono WAV into note storage.
+  Future<VoiceNote> saveWavRecording({required String sourcePath}) async {
+    final source = File(sourcePath);
+    final fileLength = await source.length();
+    if (fileLength <= 44) {
+      throw StateError('The recording was empty.');
+    }
+
+    final handle = await source.open();
+    final List<int> header;
+    try {
+      header = await handle.read(44);
+    } finally {
+      await handle.close();
+    }
+    if (header.length != 44 ||
+        String.fromCharCodes(header.sublist(0, 4)) != 'RIFF' ||
+        String.fromCharCodes(header.sublist(8, 12)) != 'WAVE' ||
+        String.fromCharCodes(header.sublist(12, 16)) != 'fmt ' ||
+        String.fromCharCodes(header.sublist(36, 40)) != 'data') {
+      throw const FormatException(
+        'The microphone returned an invalid WAV file.',
+      );
+    }
+
+    final wavHeader = ByteData.sublistView(Uint8List.fromList(header));
+    final sampleRate = wavHeader.getUint32(24, Endian.little);
+    final dataLength = wavHeader.getUint32(40, Endian.little);
+    if (wavHeader.getUint16(20, Endian.little) != 1 ||
+        wavHeader.getUint16(22, Endian.little) != 1 ||
+        wavHeader.getUint16(34, Endian.little) != 16 ||
+        sampleRate <= 0 ||
+        dataLength == 0 ||
+        dataLength.isOdd ||
+        fileLength != 44 + dataLength ||
+        wavHeader.getUint32(4, Endian.little) != fileLength - 8) {
+      throw const FormatException(
+        'The microphone WAV must be 16-bit mono PCM with a valid header.',
+      );
+    }
+
+    final root = await _resolveRoot();
+    final createdAt = DateTime.now();
+    final id = createdAt.microsecondsSinceEpoch.toString();
+    final note = VoiceNote(
+      id: id,
+      audioPath: '${root.path}/$id.wav',
+      transcript: '',
+      createdAt: createdAt,
+      duration: pcmDuration(dataLength, sampleRate),
+    );
+    await source.copy(note.audioPath);
     await _writeIndex([...await loadNotes(), note]);
     return note;
   }
