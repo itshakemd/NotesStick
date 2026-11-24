@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import 'clip_buffer.dart';
 import 'voice_note_protocol.dart';
 
 /// Talks to a Notesstick device: scans for it, downloads the clip it is
@@ -169,8 +169,7 @@ class BleRecorderService {
       // Subscribe before Start: the firmware rejects the command otherwise.
       await data.setNotifyValue(true);
 
-      final buffer = Uint8List(clip.byteLength);
-      var received = 0;
+      final buffer = ClipBuffer(clip.byteLength);
       Object? failure;
       final done = Completer<void>();
 
@@ -196,18 +195,16 @@ class BleRecorderService {
           if (!done.isCompleted) done.complete();
           return;
         }
-        if (indication.end > buffer.length) {
-          failure ??= FormatException(
-            'Received ${indication.end} bytes for a ${buffer.length}-byte clip.',
-          );
+        try {
+          buffer.add(indication);
+        } on FormatException catch (error) {
+          failure ??= error;
           if (!done.isCompleted) done.complete();
           return;
         }
-        buffer.setRange(indication.offset, indication.end, indication.payload);
-        received = math.max(received, indication.end);
         armStallTimer();
-        _progress.add(received / buffer.length);
-        if (received == buffer.length && !done.isCompleted) done.complete();
+        _progress.add(buffer.receivedBytes / buffer.byteLength);
+        if (buffer.isComplete && !done.isCompleted) done.complete();
       });
 
       armStallTimer();
@@ -216,7 +213,7 @@ class BleRecorderService {
       if (failure != null) throw failure!;
       stallTimer?.cancel();
 
-      final result = await onClipDownloaded(buffer);
+      final result = await onClipDownloaded(buffer.bytes);
 
       await control.write(
         VoiceNoteProtocol.buildAcknowledgeCommand(clip.clipId, clip.byteLength),
