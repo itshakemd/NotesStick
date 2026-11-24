@@ -7,6 +7,7 @@ import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'clip_buffer.dart';
+import 'clip_persistence.dart';
 import 'voice_note_protocol.dart';
 
 /// Talks to a Notesstick device: scans for it, downloads the clip it is
@@ -213,10 +214,14 @@ class BleRecorderService {
       if (failure != null) throw failure!;
       stallTimer?.cancel();
 
-      final result = await onClipDownloaded(buffer.bytes);
-
-      await control.write(
-        VoiceNoteProtocol.buildAcknowledgeCommand(clip.clipId, clip.byteLength),
+      final result = await persistClipBeforeAcknowledging(
+        persist: () => onClipDownloaded(buffer.bytes),
+        acknowledge: () => control.write(
+          VoiceNoteProtocol.buildAcknowledgeCommand(
+            clip.clipId,
+            clip.byteLength,
+          ),
+        ),
       );
       _progress.add(1);
 
