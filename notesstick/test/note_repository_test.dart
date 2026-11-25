@@ -94,4 +94,16 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('rejects a microphone WAV with a non-PCM encoding', () async {
+    final source = File('${temp.path}/compressed.wav');
+    final wav = encodeWav(Uint8List(160), 16000);
+    wav[20] = 3;
+    await source.writeAsBytes(wav);
+
+    await expectLater(
+      repository.saveWavRecording(sourcePath: source.path),
+      throwsFormatException,
+    );
+  });
 }
