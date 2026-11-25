@@ -9,8 +9,12 @@ import 'package:notesstick/ui/notes_home_page.dart';
 /// In-memory repository: widget tests run inside a fake-async zone where
 /// real file I/O would stall the test.
 class _InMemoryNoteRepository extends NoteRepository {
+  _InMemoryNoteRepository([this.notes = const []]);
+
+  final List<VoiceNote> notes;
+
   @override
-  Future<List<VoiceNote>> loadNotes() async => const [];
+  Future<List<VoiceNote>> loadNotes() async => notes;
 }
 
 void main() {
@@ -30,5 +34,29 @@ void main() {
     expect(find.text('Sync a recording'), findsOneWidget);
     expect(find.text('Ready when you are'), findsOneWidget);
     expect(find.text('Your notes will show up here'), findsOneWidget);
+  });
+
+  testWidgets('shows playback controls for saved recordings', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final note = VoiceNote(
+      id: '1',
+      audioPath: '/recording.wav',
+      transcript: 'A saved voice note',
+      createdAt: DateTime(2026, 1, 1),
+      duration: const Duration(seconds: 4),
+    );
+
+    await tester.pumpWidget(
+      NotesStickApp(
+        home: NotesHomePage(repository: _InMemoryNoteRepository([note])),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('A saved voice note'), findsOneWidget);
+    expect(find.byTooltip('Play audio'), findsOneWidget);
   });
 }
