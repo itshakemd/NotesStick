@@ -16,7 +16,7 @@ No API key? Your audio still saves. Phone-mic recordings work too.
 
 Built around a Seeed XIAO ESP32-S3, an INMP441 mic, a button, and a battery.
 
-![Notesstick wiring diagram](Diagram.png)
+![Notesstick wiring diagram](Diagram.png) 
 
 The enclosure files are ready to print:
 
